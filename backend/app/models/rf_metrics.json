@@ -2,6 +2,33 @@
   "model_architecture": "RandomForestClassifier",
   "n_estimators": 100,
   "max_depth": 12,
+  "single_sample_latency_ms": 5.241,
+  "model_comparison": [
+    {
+      "model": "RandomForestClassifier",
+      "accuracy": 0.9999,
+      "macro_f1": 0.9998,
+      "weighted_f1": 0.9999,
+      "single_sample_latency_ms": 5.241,
+      "treepath_xai_compatible": true
+    },
+    {
+      "model": "ExtraTreesClassifier",
+      "accuracy": 0.9962,
+      "macro_f1": 0.9957,
+      "weighted_f1": 0.9962,
+      "single_sample_latency_ms": 5.334,
+      "treepath_xai_compatible": true
+    },
+    {
+      "model": "HistGradientBoostingClassifier",
+      "accuracy": 0.9989,
+      "macro_f1": 0.9988,
+      "weighted_f1": 0.9989,
+      "single_sample_latency_ms": 3.22,
+      "treepath_xai_compatible": false
+    }
+  ],
   "features": [
     "temp",
     "humidity",
@@ -21,20 +48,20 @@
     "Electrical Fire",
     "LPG Fire"
   ],
-  "overall_accuracy": 0.9997,
-  "macro_f1": 0.9993,
-  "weighted_f1": 0.9997,
+  "overall_accuracy": 0.9999,
+  "macro_f1": 0.9998,
+  "weighted_f1": 0.9999,
   "confusion_matrix": [
     [
-      5014,
+      4924,
+      0,
+      0,
       1,
-      0,
-      1,
       0
     ],
     [
       0,
-      577,
+      691,
       0,
       0,
       0
@@ -42,15 +69,15 @@
     [
       0,
       0,
-      7117,
+      7806,
       0,
       0
     ],
     [
-      3,
       0,
       0,
-      976,
+      0,
+      767,
       0
     ],
     [
@@ -63,28 +90,28 @@
   ],
   "classification_report": {
     "No Fire": {
-      "precision": 0.9994020330875025,
-      "recall": 0.9996012759170654,
-      "f1-score": 0.9995016445729094,
-      "support": 5016.0
+      "precision": 1.0,
+      "recall": 0.9997969543147208,
+      "f1-score": 0.9998984668494263,
+      "support": 4925.0
     },
     "Cooking Smoke": {
-      "precision": 0.9982698961937716,
+      "precision": 1.0,
       "recall": 1.0,
-      "f1-score": 0.9991341991341991,
-      "support": 577.0
+      "f1-score": 1.0,
+      "support": 691.0
     },
     "Gas Leak": {
       "precision": 1.0,
       "recall": 1.0,
       "f1-score": 1.0,
-      "support": 7117.0
+      "support": 7806.0
     },
     "Electrical Fire": {
-      "precision": 0.9989764585465711,
-      "recall": 0.9969356486210419,
-      "f1-score": 0.9979550102249489,
-      "support": 979.0
+      "precision": 0.9986979166666666,
+      "recall": 1.0,
+      "f1-score": 0.9993485342019544,
+      "support": 767.0
     },
     "LPG Fire": {
       "precision": 1.0,
@@ -92,63 +119,63 @@
       "f1-score": 1.0,
       "support": 677.0
     },
-    "accuracy": 0.9996519560072393,
+    "accuracy": 0.9999327324095251,
     "macro avg": {
-      "precision": 0.999329677565569,
-      "recall": 0.9993073849076215,
-      "f1-score": 0.9993181707864114,
-      "support": 14366.0
+      "precision": 0.9997395833333332,
+      "recall": 0.9999593908629443,
+      "f1-score": 0.9998494002102761,
+      "support": 14866.0
     },
     "weighted avg": {
-      "precision": 0.9996519755664632,
-      "recall": 0.9996519560072393,
-      "f1-score": 0.9996518611365983,
-      "support": 14366.0
+      "precision": 0.9999328199975336,
+      "recall": 0.9999327324095251,
+      "f1-score": 0.9999327509058471,
+      "support": 14866.0
     }
   },
   "feature_importances": [
     [
       "lpg_gas",
-      0.1775
+      0.2295
     ],
     [
       "smoke",
-      0.1642
+      0.1744
     ],
     [
       "temp",
-      0.1612
-    ],
-    [
-      "dT_dt",
-      0.14
+      0.1386
     ],
     [
       "flame",
-      0.1301
+      0.1179
     ],
     [
       "gas_to_smoke_ratio",
-      0.1035
+      0.1156
+    ],
+    [
+      "dT_dt",
+      0.1049
     ],
     [
       "humidity",
-      0.0397
-    ],
-    [
-      "dGas_dt",
-      0.0358
+      0.0469
     ],
     [
       "dSmoke_dt",
-      0.029
+      0.0367
+    ],
+    [
+      "dGas_dt",
+      0.0247
     ],
     [
       "thermal_optical_interaction",
-      0.0189
+      0.0109
     ]
   ],
-  "dataset_sample_count": 71830,
-  "train_sample_count": 57464,
-  "test_sample_count": 14366
+  "dataset_sample_count": 74330,
+  "train_sample_count": 59464,
+  "test_sample_count": 14866
 }

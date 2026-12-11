@@ -79,10 +79,21 @@ export interface HistoricalTelemetryPoint {
   risk_score: number;
 }
 
+export interface ModelComparisonEntry {
+  model: string;
+  accuracy: number;
+  macro_f1: number;
+  weighted_f1: number;
+  single_sample_latency_ms: number;
+  treepath_xai_compatible: boolean;
+}
+
 export interface VivaMetrics {
   model_architecture: string;
   n_estimators: number;
   max_depth: number;
+  single_sample_latency_ms?: number;
+  model_comparison?: ModelComparisonEntry[];
   features: string[];
   classes: string[];
   overall_accuracy: number;

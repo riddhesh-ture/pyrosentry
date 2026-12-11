@@ -13,10 +13,12 @@ Generates clean benchmark CSV replay runs (120 seconds each) for live Viva / eva
 """
 
 import os
+from pathlib import Path
 import pandas as pd
 import numpy as np
 
 def harmonize_kaggle_dataset(input_csv: str, output_csv: str, benchmark_dir: str):
+    np.random.seed(42)
     print(f"[Harmonizer] Loading Kaggle IoT dataset from: {input_csv}")
     raw_df = pd.read_csv(input_csv)
     n_rows = len(raw_df)
@@ -94,22 +96,22 @@ def harmonize_kaggle_dataset(input_csv: str, output_csv: str, benchmark_dir: str
             labels[i] = 4
             flame[i] = np.clip(0.70 + np.random.uniform(0.05, 0.28), 0.0, 1.0)
 
-        # Case 3: Electrical Fire (Ohmic thermal build-up, positive dT/dt, smoldering smoke ramp)
-        # Note: 60% of electrical fire samples have ZERO flame (pure smoldering), 40% have arcing/flame
-        elif (t > 32.0 and tg > 0.06 and s > 50.0) or (t > 40.0 and s > 50.0) or (tg > 0.20 and s > 40.0):
+        # Case 3: Electrical Fire (Ohmic thermal build-up, sustained positive dT/dt > 0.25, smoldering smoke ramp, low gas)
+        # Note: 65% of electrical fire samples have ZERO flame (pure smoldering), 35% have arcing/flame
+        elif (t > 35.0 and tg > 0.22 and s > 50.0 and g < 200.0) or (t > 43.0 and s > 50.0 and g < 200.0) or (tg > 0.28 and s > 40.0 and g < 200.0):
             labels[i] = 3
-            if np.random.rand() < 0.40:
-                flame[i] = np.clip(np.random.uniform(0.20, 0.65), 0.0, 1.0)
+            if np.random.rand() < 0.35:
+                flame[i] = np.clip(np.random.uniform(0.20, 0.70), 0.0, 1.0)
             else:
                 flame[i] = 0.0
 
-        # Case 2: Gas Leak (High combustible fuel, low smoke, no heat rise, zero flame)
-        elif g > 200.0 and s < 100.0 and tg <= 0.05:
+        # Case 2: Gas Leak (High combustible fuel, low smoke, no significant heat rise, zero flame)
+        elif g > 200.0 and s < 120.0 and tg <= 0.18:
             labels[i] = 2
             flame[i] = 0.0
 
-        # Case 1: Cooking Smoke (High aerosol / smoke, low thermal gradient, can occur in kitchens up to 40°C)
-        elif s > 75.0 and tg <= 0.06 and g < 150.0:
+        # Case 1: Cooking Smoke (High aerosol / smoke, low thermal gradient, can occur in kitchens up to 42°C)
+        elif s > 75.0 and tg <= 0.20 and g < 150.0:
             labels[i] = 1
             flame[i] = 0.0
 
@@ -123,29 +125,27 @@ def harmonize_kaggle_dataset(input_csv: str, output_csv: str, benchmark_dir: str
             else:
                 flame[i] = 0.0
 
-    # Physical Augmentation for Slider Edge Cases:
-    # Ensure that manual slider interactions (high temperatures 50-120°C, smoldering without flame,
-    # hot pan cooking 30-42°C, and intense open flame) respond with 100% physical reliability.
+    # Physical Augmentation for Slider & Live Curve Edge Cases:
+    # Ensure that manual slider interactions and continuous 1 Hz curves respond with 100% physical reliability.
     print("[Harmonizer] Generating physics-based edge case augmentation...")
-    np.random.seed(42)
     aug_records = []
 
-    # 1. Electrical Smoldering / Cable Overheating without flame (Class 3)
-    # High heat (45°C - 95°C), dT/dt > 0.2, smoke 50-300 ppm, flame = 0.0
-    for _ in range(3000):
-        t_aug = np.random.uniform(42.0, 95.0)
-        tg_aug = np.random.uniform(0.10, 0.85)
+    # 1. Electrical Smoldering / Cable Overheating (Class 3)
+    # Rising heat (35°C - 95°C), dT/dt > 0.25, smoke 50-350 ppm, low gas (< 95 ppm), with or without arcing flame
+    for _ in range(3500):
+        t_aug = np.random.uniform(35.0, 95.0)
+        tg_aug = np.random.uniform(0.24, 0.90)
         s_aug = np.random.uniform(50.0, 350.0)
         sg_aug = np.random.uniform(1.0, 25.0)
         g_aug = np.random.uniform(25.0, 95.0)
-        h_aug = np.random.uniform(20.0, 50.0)
-        flame_aug = 0.0 if np.random.rand() < 0.75 else np.random.uniform(0.15, 0.45)
+        h_aug = np.random.uniform(18.0, 52.0)
+        flame_aug = 0.0 if np.random.rand() < 0.65 else np.random.uniform(0.15, 0.78)
         aug_records.append({
             'temp': t_aug, 'humidity': h_aug, 'smoke': s_aug, 'lpg_gas': g_aug, 'flame': flame_aug,
             'hazard_label': 3, 'dT_dt': tg_aug, 'dSmoke_dt': sg_aug, 'dGas_dt': np.random.uniform(-0.5, 2.0)
         })
 
-    # 2. Extreme Thermal Runaway / Near-Field Flame Saturation (80°C - 120°C, Class 4)
+    # 2. Extreme Thermal Runaway / Near-Field Flame Saturation (75°C - 120°C, Class 4)
     for _ in range(2500):
         t_aug = np.random.uniform(75.0, 120.0)
         tg_aug = np.random.uniform(0.40, 2.50)
@@ -159,21 +159,35 @@ def harmonize_kaggle_dataset(input_csv: str, output_csv: str, benchmark_dir: str
             'hazard_label': 4, 'dT_dt': tg_aug, 'dSmoke_dt': sg_aug, 'dGas_dt': np.random.uniform(2.0, 30.0)
         })
 
-    # 3. Warm Kitchen Cooking Smoke (30°C - 42°C, Class 1)
-    for _ in range(2500):
-        t_aug = np.random.uniform(28.0, 42.0)
-        tg_aug = np.random.uniform(-0.02, 0.05)  # Stable temperature, no thermal runaway!
-        s_aug = np.random.uniform(90.0, 650.0)
-        sg_aug = np.random.uniform(-1.0, 8.0)
-        g_aug = np.random.uniform(20.0, 80.0)
-        h_aug = np.random.uniform(45.0, 75.0)  # Often higher humidity from cooking steam
+    # 3. Kitchen Cooking Smoke (24°C - 42°C, Class 1) with realistic thermal jitter tolerance
+    for _ in range(3000):
+        t_aug = np.random.uniform(24.0, 42.0)
+        tg_aug = np.random.uniform(-0.05, 0.20)
+        s_aug = np.random.uniform(85.0, 650.0)
+        sg_aug = np.random.uniform(-1.0, 15.0)
+        g_aug = np.random.uniform(15.0, 85.0)
+        h_aug = np.random.uniform(45.0, 80.0)
         flame_aug = 0.0
         aug_records.append({
             'temp': t_aug, 'humidity': h_aug, 'smoke': s_aug, 'lpg_gas': g_aug, 'flame': flame_aug,
             'hazard_label': 1, 'dT_dt': tg_aug, 'dSmoke_dt': sg_aug, 'dGas_dt': np.random.uniform(-0.5, 0.5)
         })
 
-    # 4. Pure Optical Glints / Sunlight Rejection in Nominal Ambient (Class 0)
+    # 4. Combustible LPG Gas Leak (Class 2)
+    for _ in range(1500):
+        t_aug = np.random.uniform(18.0, 35.0)
+        tg_aug = np.random.uniform(-0.05, 0.10)
+        s_aug = np.random.uniform(15.0, 85.0)
+        sg_aug = np.random.uniform(-0.5, 1.0)
+        g_aug = np.random.uniform(220.0, 1200.0)
+        h_aug = np.random.uniform(35.0, 65.0)
+        flame_aug = 0.0
+        aug_records.append({
+            'temp': t_aug, 'humidity': h_aug, 'smoke': s_aug, 'lpg_gas': g_aug, 'flame': flame_aug,
+            'hazard_label': 2, 'dT_dt': tg_aug, 'dSmoke_dt': sg_aug, 'dGas_dt': np.random.uniform(0.0, 35.0)
+        })
+
+    # 5. Pure Optical Glints / Sunlight Rejection in Nominal Ambient (Class 0)
     for _ in range(1200):
         t_aug = np.random.uniform(18.0, 28.0)
         tg_aug = np.random.uniform(-0.02, 0.03)
@@ -236,30 +250,85 @@ def harmonize_kaggle_dataset(input_csv: str, output_csv: str, benchmark_dir: str
     full_df.to_csv(output_csv, index=False)
     print(f"\n[Harmonizer] Processed dataset saved to: {output_csv} ({len(full_df)} rows)")
 
-    # Extract clean benchmark replay runs (120 seconds each) for Viva Demonstration
+    # Generate physically continuous 120-second benchmark replay runs for Viva Demonstration
+    # (Avoids non-contiguous row slicing that corrupts 5-second rolling derivatives during 1 Hz replay)
     os.makedirs(benchmark_dir, exist_ok=True)
 
-    def extract_benchmark_run(label_id, filename, duration=120):
-        sub = full_df[full_df['hazard_label'] == label_id]
-        if len(sub) >= duration:
-            run = sub.iloc[:duration].copy()
-        else:
-            run = sub.copy()
-        run['timestamp_sec'] = np.arange(len(run))
+    def build_continuous_benchmark_run(label_id: int, filename: str, duration: int = 120):
+        t_arr = np.arange(duration, dtype=float)
+        if label_id == 0:  # Nominal Ambient
+            r_temp = 24.0 + 0.4 * np.sin(t_arr * 0.05) + np.random.normal(0, 0.08, duration)
+            r_hum = 52.0 + 0.8 * np.cos(t_arr * 0.03) + np.random.normal(0, 0.15, duration)
+            r_smoke = np.clip(22.0 + np.random.normal(0, 1.2, duration), 12.0, 40.0)
+            r_gas = np.clip(28.0 + np.random.normal(0, 1.5, duration), 15.0, 45.0)
+            r_flame = np.zeros(duration)
+        elif label_id == 1:  # Cooking Smoke
+            r_temp = 25.0 + 6.5 * (1.0 - np.exp(-t_arr / 45.0)) + np.random.normal(0, 0.08, duration)
+            r_hum = np.clip(54.0 + 14.0 * (1.0 - np.exp(-t_arr / 30.0)) + np.random.normal(0, 0.3, duration), 40.0, 85.0)
+            r_smoke = np.clip(110.0 + 320.0 * (1.0 - np.exp(-t_arr / 18.0)) + np.random.normal(0, 5.0, duration), 85.0, 650.0)
+            r_gas = np.clip(30.0 + np.random.normal(0, 2.0, duration), 18.0, 60.0)
+            r_flame = np.zeros(duration)
+        elif label_id == 2:  # Gas Leak
+            r_temp = 23.8 - 0.5 * (1.0 - np.exp(-t_arr / 25.0)) + np.random.normal(0, 0.08, duration)
+            r_hum = 51.0 + np.random.normal(0, 0.2, duration)
+            r_smoke = np.clip(24.0 + np.random.normal(0, 1.5, duration), 15.0, 45.0)
+            r_gas = np.clip(260.0 + 720.0 * (1.0 - np.exp(-t_arr / 14.0)) + np.random.normal(0, 8.0, duration), 220.0, 1200.0)
+            r_flame = np.zeros(duration)
+        elif label_id == 3:  # Electrical Fire (ohmic rise + smoldering smoke, low gas)
+            r_temp = np.minimum(84.0, 32.0 + 0.48 * t_arr + np.random.normal(0, 0.12, duration))
+            r_hum = np.maximum(18.0, 48.0 - 0.22 * t_arr + np.random.normal(0, 0.3, duration))
+            r_smoke = np.clip(65.0 + 220.0 * (1.0 - np.exp(-t_arr / 22.0)) + np.random.normal(0, 4.0, duration), 55.0, 350.0)
+            r_gas = np.clip(35.0 + 25.0 * (1.0 - np.exp(-t_arr / 30.0)) + np.random.normal(0, 2.0, duration), 25.0, 90.0)
+            r_flame = np.where(t_arr > 45.0, np.clip(0.35 + 0.20 * np.sin(t_arr * 0.6), 0.0, 0.65), 0.0)
+        else:  # 4: LPG Fire
+            r_temp = np.minimum(116.0, 42.0 + 62.0 * (1.0 - np.exp(-t_arr / 10.0)) + 0.25 * t_arr + np.random.normal(0, 0.25, duration))
+            r_hum = np.maximum(10.0, 45.0 - 0.30 * t_arr + np.random.normal(0, 0.3, duration))
+            r_smoke = np.clip(200.0 + 520.0 * (1.0 - np.exp(-t_arr / 12.0)) + np.random.normal(0, 10.0, duration), 180.0, 850.0)
+            r_gas = np.clip(420.0 + 650.0 * (1.0 - np.exp(-t_arr / 10.0)) + np.random.normal(0, 12.0, duration), 320.0, 1200.0)
+            r_flame = np.clip(0.88 + np.random.normal(0, 0.03, duration), 0.70, 1.0)
+
+        # Compute exact 5-second backward differences matching FeatureBuffer
+        r_dT = np.zeros(duration)
+        r_dS = np.zeros(duration)
+        r_dG = np.zeros(duration)
+        for idx in range(duration):
+            lb = max(0, idx - 5)
+            dt = float(max(1, idx - lb))
+            if idx > 0:
+                r_dT[idx] = (r_temp[idx] - r_temp[lb]) / dt
+                r_dS[idx] = (r_smoke[idx] - r_smoke[lb]) / dt
+                r_dG[idx] = (r_gas[idx] - r_gas[lb]) / dt
+
+        run = pd.DataFrame({
+            'timestamp_sec': np.arange(duration),
+            'temp': np.round(r_temp, 2),
+            'humidity': np.round(r_hum, 1),
+            'smoke': np.round(r_smoke, 1),
+            'lpg_gas': np.round(r_gas, 1),
+            'flame': np.round(r_flame, 2),
+            'hazard_label': np.full(duration, label_id, dtype=int),
+            'dT_dt': np.round(r_dT, 3),
+            'dSmoke_dt': np.round(r_dS, 2),
+            'dGas_dt': np.round(r_dG, 2),
+        })
+        run['gas_to_smoke_ratio'] = np.round((run['lpg_gas'] + 1.0) / (run['smoke'] + 1.0), 3)
+        run['thermal_optical_interaction'] = np.round(run['flame'] * np.maximum(0.0, run['dT_dt']), 3)
+
         path = os.path.join(benchmark_dir, filename)
         run.to_csv(path, index=False)
-        print(f"  [Benchmark Run Saved] {filename}: {len(run)} frames -> {path}")
+        print(f"  [Benchmark Run Saved] {filename}: {len(run)} continuous frames -> {path}")
 
-    print("\n[Harmonizer] Generating benchmark replay runs for Viva Demonstration:")
-    extract_benchmark_run(0, "run1_nominal.csv", 120)
-    extract_benchmark_run(1, "run2_cooking_smoke.csv", 120)
-    extract_benchmark_run(2, "run3_gas_leak.csv", 120)
-    extract_benchmark_run(3, "run4_electrical_fire.csv", 120)
-    extract_benchmark_run(4, "run5_lpg_fire.csv", 120)
+    print("\n[Harmonizer] Generating continuous benchmark replay runs for Viva Demonstration:")
+    build_continuous_benchmark_run(0, "run1_nominal.csv", 120)
+    build_continuous_benchmark_run(1, "run2_cooking_smoke.csv", 120)
+    build_continuous_benchmark_run(2, "run3_gas_leak.csv", 120)
+    build_continuous_benchmark_run(3, "run4_electrical_fire.csv", 120)
+    build_continuous_benchmark_run(4, "run5_lpg_fire.csv", 120)
     print("[Harmonizer] Completed successfully.")
 
 if __name__ == '__main__':
-    input_p = "backend/data/smoke_detection_iot.csv"
-    output_p = "backend/data/processed_multiclass_dataset.csv"
-    bench_p = "backend/data/benchmark_runs"
+    backend_dir = Path(__file__).resolve().parents[2]
+    input_p = str(backend_dir / "data" / "smoke_detection_iot.csv")
+    output_p = str(backend_dir / "data" / "processed_multiclass_dataset.csv")
+    bench_p = str(backend_dir / "data" / "benchmark_runs")
     harmonize_kaggle_dataset(input_p, output_p, bench_p)

@@ -15,6 +15,7 @@ class SoundService {
   private muted = false;
   private volume = 0.25; // 25% default master volume
   private isUnlocked = false;
+  private muteListeners = new Set<(muted: boolean) => void>();
 
   constructor() {
     // Auto-unlock on first user interaction anywhere in the window
@@ -58,6 +59,13 @@ class SoundService {
     return this.isUnlocked && this.audioCtx?.state === 'running';
   }
 
+  public subscribeMute(listener: (muted: boolean) => void): () => void {
+    this.muteListeners.add(listener);
+    return () => {
+      this.muteListeners.delete(listener);
+    };
+  }
+
   public setMuted(muted: boolean) {
     this.muted = muted;
     if (muted && this.sirenGain && this.audioCtx) {
@@ -65,6 +73,7 @@ class SoundService {
     } else if (!muted && this.sirenGain && this.audioCtx && this.isSirenActive) {
       this.sirenGain.gain.setValueAtTime(this.volume, this.audioCtx.currentTime);
     }
+    this.muteListeners.forEach((cb) => cb(muted));
   }
 
   public getMuted(): boolean {

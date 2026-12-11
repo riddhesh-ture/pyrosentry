@@ -59,11 +59,11 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
       standards_reference: ['NBC 2016 Part 4 (India)', 'IS 2175', 'UL 217 (8th Ed)', 'EN 54-3'],
       validation_summary: {
         benchmark_dataset: 'Stefan Blattmann Multi-Sensor IoT Smoke & Fire Dataset (Kaggle Verified)',
-        dataset_sample_count: metrics?.dataset_sample_count ?? 62630,
-        test_sample_count: metrics?.test_sample_count ?? 12526,
-        overall_accuracy: metrics ? `${(metrics.overall_accuracy * 100).toFixed(2)}%` : '100.00%',
-        macro_f1_score: metrics ? metrics.macro_f1.toFixed(4) : '1.0000',
-        edge_inference_latency: '< 1.8 ms (Standard CPU)',
+        dataset_sample_count: metrics?.dataset_sample_count ?? 0,
+        test_sample_count: metrics?.test_sample_count ?? 0,
+        overall_accuracy: metrics ? `${(metrics.overall_accuracy * 100).toFixed(2)}%` : '--',
+        macro_f1_score: metrics ? metrics.macro_f1.toFixed(4) : '--',
+        edge_inference_latency: metrics?.single_sample_latency_ms ? `${metrics.single_sample_latency_ms.toFixed(2)} ms (Standard CPU)` : '< 18 ms (Standard CPU)',
         memory_footprint: '< 4.0 MB RAM',
       },
       classes_trained: metrics?.classes ?? [
@@ -218,7 +218,7 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
                   TEST SAMPLES EVALUATED
                 </Typography>
                 <Typography variant="h4" sx={{ fontWeight: 900, color: '#ffffff', fontFamily: 'monospace', mt: 0.5 }}>
-                  {metrics?.test_sample_count?.toLocaleString() ?? '12,526'}
+                  {metrics?.test_sample_count?.toLocaleString() ?? '--'}
                 </Typography>
               </Paper>
 
@@ -227,7 +227,7 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
                   TOTAL TRAINED SAMPLES
                 </Typography>
                 <Typography variant="h4" sx={{ fontWeight: 900, color: '#ffb700', fontFamily: 'monospace', mt: 0.5 }}>
-                  {metrics?.dataset_sample_count?.toLocaleString() ?? '62,630'}
+                  {metrics?.dataset_sample_count?.toLocaleString() ?? '--'}
                 </Typography>
               </Paper>
             </Box>
@@ -235,7 +235,7 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
             {/* Confusion Matrix Table */}
             <Paper sx={{ p: 2.5, backgroundColor: '#090e1a', border: '1px solid #1e293b' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#f8fafc', mb: 2 }}>
-                5x5 MULTI-CLASS CONFUSION MATRIX (TEST SET: 12,526 SAMPLES)
+                5x5 MULTI-CLASS CONFUSION MATRIX (TEST SET: {metrics?.test_sample_count?.toLocaleString() ?? '--'} SAMPLES)
               </Typography>
               <TableContainer>
                 <Table size="small">
@@ -321,6 +321,56 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
                 </Table>
               </TableContainer>
             </Paper>
+
+            {/* Candidate Model Benchmark Table */}
+            {metrics?.model_comparison && metrics.model_comparison.length > 0 && (
+              <Paper sx={{ p: 2.5, backgroundColor: '#090e1a', border: '1px solid #1e293b' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#f8fafc', mb: 2 }}>
+                  CANDIDATE MODEL BENCHMARK (SELECTED: {metrics.model_architecture})
+                </Typography>
+                <TableContainer>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell sx={{ color: '#64748b', fontWeight: 800 }}>MODEL ARCHITECTURE</TableCell>
+                        <TableCell align="right" sx={{ color: '#64748b', fontWeight: 800 }}>ACCURACY</TableCell>
+                        <TableCell align="right" sx={{ color: '#64748b', fontWeight: 800 }}>MACRO F1</TableCell>
+                        <TableCell align="right" sx={{ color: '#64748b', fontWeight: 800 }}>LATENCY (1-SAMPLE)</TableCell>
+                        <TableCell align="center" sx={{ color: '#64748b', fontWeight: 800 }}>TREE-PATH XAI</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {metrics.model_comparison.map((row) => {
+                        const isSelected = row.model === metrics.model_architecture;
+                        return (
+                          <TableRow key={row.model} sx={{ backgroundColor: isSelected ? 'rgba(0, 240, 255, 0.06)' : 'transparent' }}>
+                            <TableCell sx={{ color: isSelected ? '#00f0ff' : '#ffffff', fontWeight: isSelected ? 900 : 700 }}>
+                              {row.model} {isSelected ? ' (ACTIVE)' : ''}
+                            </TableCell>
+                            <TableCell align="right" sx={{ color: '#00ff66', fontFamily: 'monospace', fontWeight: 700 }}>
+                              {(row.accuracy * 100).toFixed(2)}%
+                            </TableCell>
+                            <TableCell align="right" sx={{ color: '#00f0ff', fontFamily: 'monospace', fontWeight: 800 }}>
+                              {row.macro_f1.toFixed(4)}
+                            </TableCell>
+                            <TableCell align="right" sx={{ color: '#cbd5e1', fontFamily: 'monospace' }}>
+                              {row.single_sample_latency_ms.toFixed(2)} ms
+                            </TableCell>
+                            <TableCell align="center">
+                              {row.treepath_xai_compatible ? (
+                                <CheckCircleIcon sx={{ fontSize: 16, color: '#00ff66' }} />
+                              ) : (
+                                <CancelIcon sx={{ fontSize: 16, color: '#64748b' }} />
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Paper>
+            )}
           </Stack>
         )}
 
@@ -553,7 +603,7 @@ export const ModelAuditModal: React.FC<ModelAuditModalProps> = ({
                     4. Zero-Friction Edge Retrofitting
                   </Typography>
                   <Typography variant="caption" sx={{ color: '#94a3b8', display: 'block', mt: 0.5, lineHeight: 1.5 }}>
-                    Unlike camera vision systems requiring high-bandwidth cabling and expensive GPU compute ($&gt; 50$W), PyroSentry AI runs on low-cost ESP32 / micro-gateway silicon consuming less than 1W, making it deployable across Indian universities, hospitals, and high-density markets.
+                    Unlike camera vision systems requiring high-bandwidth cabling and expensive GPU compute (&gt; 50W), PyroSentry AI runs on low-cost ESP32 / micro-gateway silicon consuming less than 1W, making it deployable across Indian universities, hospitals, and high-density markets.
                   </Typography>
                 </Box>
               </Box>

@@ -30,8 +30,11 @@ export const EmergencyHUDModal: React.FC<EmergencyHUDModalProps> = ({
   const isCritical = alertState?.alert_tier === 'CRITICAL' && !alertState?.acknowledged;
 
   useEffect(() => {
+    return soundService.subscribeMute(setIsMuted);
+  }, []);
+
+  useEffect(() => {
     if (isCritical) {
-      soundService.setMuted(isMuted);
       soundService.startSiren();
     } else {
       soundService.stopSiren();
@@ -40,12 +43,10 @@ export const EmergencyHUDModal: React.FC<EmergencyHUDModalProps> = ({
     return () => {
       soundService.stopSiren();
     };
-  }, [isCritical, isMuted]);
+  }, [isCritical]);
 
   const handleToggleMute = () => {
-    const nextMuted = !isMuted;
-    setIsMuted(nextMuted);
-    soundService.setMuted(nextMuted);
+    soundService.toggleMute();
   };
 
   const handleAcknowledge = async () => {

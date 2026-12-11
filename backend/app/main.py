@@ -14,8 +14,9 @@ import sys
 import json
 import time
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Dict, List, Set, Optional
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -48,10 +49,23 @@ from models.schemas import (
 # ---------------------------------------------------------
 # App & Dependency Initialization
 # ---------------------------------------------------------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(telemetry_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 app = FastAPI(
     title="PYROSENTRY AI — Industrial Hazard & Fire Telemetry SCADA",
     description="Real-Time Sensor Fusion, Random Forest Hazard Classifier, and Explainable AI (XAI) Engine",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -87,7 +101,6 @@ serial_adapter = SerialFallbackAdapter()
 # System global state
 current_mode = "SIMULATION"  # "SIMULATION" | "CSV_REPLAY" | "HARDWARE_SERIAL"
 frame_counter = 0
-active_websockets: Set[WebSocket] = set()
 
 # ---------------------------------------------------------
 # WebSocket Connection Manager
@@ -136,6 +149,9 @@ async def telemetry_worker():
             elif current_mode == "CSV_REPLAY":
                 raw_packet = replay_manager.step()
                 hardware_source = f"CSV_REPLAY ({replay_manager.active_file})"
+            elif current_mode == "HARDWARE_SERIAL":
+                raw_packet = simulator.step()
+                hardware_source = "VIRTUAL_CONTROLLER (WAITING FOR UART)"
             else:
                 current_mode = "SIMULATION"
                 raw_packet = simulator.step()
@@ -255,10 +271,6 @@ async def telemetry_worker():
         sleep_time = max(0.05, 1.0 - elapsed)
         await asyncio.sleep(sleep_time)
 
-@app.on_event("startup")
-async def startup_event():
-    asyncio.create_task(telemetry_worker())
-
 # ---------------------------------------------------------
 # WebSocket Endpoint
 # ---------------------------------------------------------
@@ -317,6 +329,7 @@ def manual_override(req: ManualOverrideRequest):
 @app.post("/api/simulator/reset")
 def reset_simulator():
     simulator.clear_manual_override()
+    feature_buffer.reset()
     return {
         "status": "SUCCESS",
         "manual_override_active": False,
@@ -328,12 +341,15 @@ def switch_scenario(req: ScenarioSwitchRequest):
     global current_mode
     current_mode = "SIMULATION"
     simulator.set_scenario(req.scenario)
+    feature_buffer.reset()
     return {"status": "SUCCESS", "active_scenario": simulator.active_scenario, "mode": current_mode}
 
 @app.post("/api/mode")
 def switch_mode(req: ModeSwitchRequest):
     global current_mode
     if req.mode in ["SIMULATION", "CSV_REPLAY", "HARDWARE_SERIAL"]:
+        if req.mode != current_mode:
+            feature_buffer.reset()
         current_mode = req.mode
         return {"status": "SUCCESS", "mode": current_mode}
     raise HTTPException(status_code=400, detail="Invalid mode. Choose SIMULATION, CSV_REPLAY, or HARDWARE_SERIAL.")
@@ -351,6 +367,7 @@ def select_replay_file(req: ReplayControlRequest):
     success = replay_manager.load_file(req.filename)
     if success:
         current_mode = "CSV_REPLAY"
+        feature_buffer.reset()
         return {"status": "SUCCESS", "active_file": replay_manager.active_file, "mode": current_mode}
     raise HTTPException(status_code=404, detail="File not found")
 
@@ -362,8 +379,12 @@ def control_replay(req: ReplayControlRequest):
         replay_manager.pause()
     elif req.action == "rewind":
         replay_manager.rewind()
+        feature_buffer.reset()
     elif req.action == "seek" and req.seek_frame is not None:
         replay_manager.seek(req.seek_frame)
+        feature_buffer.reset()
+    else:
+        raise HTTPException(status_code=400, detail="Invalid replay action. Choose play, pause, rewind, or seek.")
     return {
         "status": "SUCCESS",
         "is_playing": replay_manager.is_playing,

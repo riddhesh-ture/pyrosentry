@@ -65,8 +65,9 @@ export const HardwareControllerConsole: React.FC<HardwareControllerConsoleProps>
   const [terminalLogs, setTerminalLogs] = useState<string[]>([]);
   const [isTerminalPaused, setIsTerminalPaused] = useState<boolean>(false);
   const terminalContainerRef = useRef<HTMLDivElement | null>(null);
+  const manualThrottleRef = useRef<number | null>(null);
 
-  // Fetch benchmark CSV runs on mount
+  // Fetch benchmark CSV runs and replay status on mount
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/replay/files`)
       .then((res) => res.json())
@@ -77,6 +78,24 @@ export const HardwareControllerConsole: React.FC<HardwareControllerConsoleProps>
         }
       })
       .catch(() => {});
+
+    fetch(`${API_BASE_URL}/api/status`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data.replay_playing === 'boolean') {
+          setIsReplayPlaying(data.replay_playing);
+        }
+        if (typeof data.manual_override_active === 'boolean') {
+          setManualEnabled(data.manual_override_active);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      if (manualThrottleRef.current) {
+        window.clearTimeout(manualThrottleRef.current);
+      }
+    };
   }, []);
 
   // Sync initial values from packet if not in manual mode
@@ -121,8 +140,8 @@ export const HardwareControllerConsole: React.FC<HardwareControllerConsoleProps>
     }
   }, [terminalLogs, isTerminalPaused]);
 
-  // Dispatch manual slider updates to backend API
-  const sendManualUpdate = async (overrides: Partial<{
+  // Dispatch manual slider updates to backend API (debounced ~80ms to avoid flooding)
+  const sendManualUpdate = (overrides: Partial<{
     temp: number;
     humidity: number;
     smoke: number;
@@ -138,15 +157,21 @@ export const HardwareControllerConsole: React.FC<HardwareControllerConsoleProps>
       flame: overrides.flame ?? flame,
     };
 
-    try {
-      await fetch(`${API_BASE_URL}/api/simulator/manual`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    } catch (e) {
-      console.error('Failed to update manual simulator values:', e);
+    if (manualThrottleRef.current) {
+      window.clearTimeout(manualThrottleRef.current);
     }
+
+    manualThrottleRef.current = window.setTimeout(async () => {
+      try {
+        await fetch(`${API_BASE_URL}/api/simulator/manual`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+      } catch (e) {
+        console.error('Failed to update manual simulator values:', e);
+      }
+    }, 80);
   };
 
   const handleToggleManual = (enabled: boolean) => {

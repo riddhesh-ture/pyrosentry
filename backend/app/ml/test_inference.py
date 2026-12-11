@@ -11,12 +11,17 @@ Verifies model predictions across realistic physical combustion and nuisance sce
 import os
 import sys
 import time
+from collections import Counter
 import joblib
 import numpy as np
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-from feature_pipeline import FEATURE_NAMES, CLASS_NAMES
+APP_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, APP_DIR)
+from feature_pipeline import FEATURE_NAMES, CLASS_NAMES, FeatureBuffer
 from explainability import TreePathExplainer
+from engine.replay_manager import CsvReplayManager
+from engine.simulator import PhysicsSimulator
 
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "..", "models", "rf_classifier.joblib")
 print(f"[Verification] Loading model from: {MODEL_PATH}")
@@ -76,11 +81,74 @@ for tc in test_scenarios:
     # Run XAI attribution for this scenario
     explanation = explainer.explain_instance(vec, pred_idx)
     top_factor = explanation["contributions"][0]
-    print(f"  Top XAI Driver: {top_factor['feature']} (impact: {top_factor['contribution']:+.3f}, val: {top_factor['current_value']})")
+    additivity_err = abs(explanation["base_value"] + sum(c["contribution"] for c in explanation["contributions"]) - confidence)
+    if additivity_err > 1e-2:
+        all_passed = False
+    print(f"  Top XAI Driver: {top_factor['feature']} (impact: {top_factor['contribution']:+.3f}, val: {top_factor['current_value']}, XAI err: {additivity_err:.4f})")
+
+print("\n" + "="*70)
+print("RUNNING BENCHMARK CSV REPLAY VERIFICATION (60s EACH)")
+print("="*70)
+bench_dir = os.path.join(APP_DIR, "..", "data", "benchmark_runs")
+rm = CsvReplayManager(bench_dir)
+expected_replay = {
+    "run1_nominal.csv": "No Fire",
+    "run2_cooking_smoke.csv": "Cooking Smoke",
+    "run3_gas_leak.csv": "Gas Leak",
+    "run4_electrical_fire.csv": "Electrical Fire",
+    "run5_lpg_fire.csv": "LPG Fire",
+}
+for fname, expected in expected_replay.items():
+    rm.load_file(fname)
+    fb = FeatureBuffer(5)
+    preds = []
+    for _ in range(60):
+        pkt = rm.step()
+        feat = fb.update(**pkt)
+        vec = fb.get_feature_vector(feat)
+        idx = int(np.argmax(clf.predict_proba(vec)[0]))
+        preds.append(CLASS_NAMES[idx])
+    counts = Counter(preds)
+    # After 5s warmup, at least 90% of frames must match expected class
+    steady_match = sum(1 for p in preds[5:] if p == expected) / len(preds[5:])
+    ok = steady_match >= 0.90
+    if not ok:
+        all_passed = False
+    print(f"  {fname:26} | Expected: {expected:16} | Steady match: {steady_match*100:5.1f}% | Counts: {dict(counts)} | [{'PASS' if ok else 'FAIL'}]")
+
+print("\n" + "="*70)
+print("RUNNING PHYSICS SIMULATOR SCENARIO VERIFICATION (40s EACH)")
+print("="*70)
+expected_sim = {
+    "NOMINAL": "No Fire",
+    "COOKING_SMOKE": "Cooking Smoke",
+    "GAS_LEAK": "Gas Leak",
+    "ELECTRICAL_FIRE": "Electrical Fire",
+    "LPG_FIRE": "LPG Fire",
+}
+for sc, expected in expected_sim.items():
+    sim = PhysicsSimulator()
+    sim.set_scenario(sc)
+    fb = FeatureBuffer(5)
+    preds = []
+    for _ in range(40):
+        pkt = sim.step()
+        feat = fb.update(**pkt)
+        vec = fb.get_feature_vector(feat)
+        idx = int(np.argmax(clf.predict_proba(vec)[0]))
+        preds.append(CLASS_NAMES[idx])
+    counts = Counter(preds)
+    # Last 15 frames (steady-state after ramp-up) should predominantly match expected class
+    steady_match = sum(1 for p in preds[-15:] if p == expected) / 15.0
+    ok = steady_match >= 0.85
+    if not ok:
+        all_passed = False
+    print(f"  {sc:18} | Expected: {expected:16} | Last-15s match: {steady_match*100:5.1f}% | Counts: {dict(counts)} | [{'PASS' if ok else 'FAIL'}]")
 
 print("\n" + "="*70)
 if all_passed:
-    print("ALL 5 PHYSICS & DEMO CONTROLLER TEST CASES PASSED WITH 100% INTEGRITY!")
+    print("ALL PHYSICS, XAI, REPLAY, AND SIMULATOR VERIFICATION TESTS PASSED!")
 else:
     print("ONE OR MORE TEST CASES FAILED - CHECK DECISION BOUNDARIES.")
+    sys.exit(1)
 print("="*70 + "\n")

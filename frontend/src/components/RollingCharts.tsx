@@ -29,15 +29,15 @@ export const RollingCharts: React.FC<RollingChartsProps> = ({ history }) => {
     data: number[],
     minVal: number,
     maxVal: number
-  ): { linePath: string; areaPath: string } => {
-    if (data.length === 0) return { linePath: '', areaPath: '' };
+  ): { linePath: string; areaPath: string; lastPoint: [number, number] | null } => {
+    if (data.length === 0) return { linePath: '', areaPath: '', lastPoint: null };
 
     const span = Math.max(0.001, maxVal - minVal);
     const points = data.map((val, idx) => {
       const x = padding.left + (idx / Math.max(1, data.length - 1)) * chartW;
       const normalized = (val - minVal) / span;
       const y = padding.top + chartH - normalized * chartH;
-      return [x, y];
+      return [x, y] as [number, number];
     });
 
     const linePath = points.reduce(
@@ -46,11 +46,12 @@ export const RollingCharts: React.FC<RollingChartsProps> = ({ history }) => {
     );
 
     const firstX = points[0][0];
-    const lastX = points[points.length - 1][0];
+    const lastPt = points[points.length - 1];
+    const lastX = lastPt[0];
     const baseY = padding.top + chartH;
     const areaPath = `${linePath} L ${lastX} ${baseY} L ${firstX} ${baseY} Z`;
 
-    return { linePath, areaPath };
+    return { linePath, areaPath, lastPoint: lastPt };
   };
 
   // Temperature & Humidity
@@ -118,9 +119,11 @@ export const RollingCharts: React.FC<RollingChartsProps> = ({ history }) => {
 
             {humPaths.areaPath && <path d={humPaths.areaPath} fill="url(#humGrad)" />}
             {humPaths.linePath && <path d={humPaths.linePath} fill="none" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />}
+            {humPaths.lastPoint && <circle cx={humPaths.lastPoint[0]} cy={humPaths.lastPoint[1]} r="3" fill="#38bdf8" />}
 
             {tempPaths.areaPath && <path d={tempPaths.areaPath} fill="url(#tempGrad)" />}
             {tempPaths.linePath && <path d={tempPaths.linePath} fill="none" stroke="#ff003c" strokeWidth="2.5" strokeLinecap="round" />}
+            {tempPaths.lastPoint && <circle cx={tempPaths.lastPoint[0]} cy={tempPaths.lastPoint[1]} r="3.5" fill="#ff003c" />}
 
             <text x={padding.left - 6} y={padding.top + 8} fill="#ff003c" fontSize="10" textAnchor="end" fontFamily="monospace" fontWeight="bold">
               {maxTemp}°
@@ -197,9 +200,11 @@ export const RollingCharts: React.FC<RollingChartsProps> = ({ history }) => {
 
             {smokePaths.areaPath && <path d={smokePaths.areaPath} fill="url(#smokeGrad)" />}
             {smokePaths.linePath && <path d={smokePaths.linePath} fill="none" stroke="#c084fc" strokeWidth="2" strokeLinecap="round" />}
+            {smokePaths.lastPoint && <circle cx={smokePaths.lastPoint[0]} cy={smokePaths.lastPoint[1]} r="3" fill="#c084fc" />}
 
             {gasPaths.areaPath && <path d={gasPaths.areaPath} fill="url(#gasGrad)" />}
             {gasPaths.linePath && <path d={gasPaths.linePath} fill="none" stroke="#ffb700" strokeWidth="2" strokeLinecap="round" />}
+            {gasPaths.lastPoint && <circle cx={gasPaths.lastPoint[0]} cy={gasPaths.lastPoint[1]} r="3" fill="#ffb700" />}
 
             <text x={padding.left - 6} y={padding.top + 8} fill="#ffb700" fontSize="10" textAnchor="end" fontFamily="monospace" fontWeight="bold">
               {maxGasSmoke}

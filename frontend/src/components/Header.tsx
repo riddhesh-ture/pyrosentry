@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
@@ -38,9 +38,12 @@ export const Header: React.FC<HeaderProps> = ({
   const isCritical = packet?.prediction.alert_tier === 'CRITICAL';
   const [isAudioMuted, setIsAudioMuted] = useState(soundService.getMuted());
 
+  useEffect(() => {
+    return soundService.subscribeMute(setIsAudioMuted);
+  }, []);
+
   const handleToggleAudio = () => {
     const nextMuted = soundService.toggleMute();
-    setIsAudioMuted(nextMuted);
     if (!nextMuted) {
       soundService.playBeep(1046, 0.1);
     }

@@ -108,7 +108,6 @@ class AlertManager:
             self.consecutive_high_risk = 0
             tier = "MEDIUM"
             self.buzzer_active = False
-            self.acknowledged = False
             message = f"ADVISORY WARNING: Elevated readings ({predicted_class}). Notification dispatched."
         else:
             self.consecutive_high_risk = 0
@@ -126,10 +125,14 @@ class AlertManager:
             "message": message,
         }
 
-        # Log significant alerts (avoid duplicate flood)
+        # Log significant alerts on tier/hazard transitions, bounded to 100 entries
         if tier != "LOW":
             timestamp = datetime.now().strftime("%H:%M:%S")
-            if not self.alert_history or self.alert_history[-1]["tier"] != tier or len(self.alert_history) > 100:
+            if (
+                not self.alert_history
+                or self.alert_history[-1]["tier"] != tier
+                or self.alert_history[-1]["hazard"] != predicted_class
+            ):
                 self.alert_history.append({
                     "timestamp": timestamp,
                     "tier": tier,
@@ -137,5 +140,7 @@ class AlertManager:
                     "hazard": predicted_class,
                     "message": message
                 })
+                if len(self.alert_history) > 100:
+                    self.alert_history.pop(0)
 
         return risk_score, tier, factors, alert_state
